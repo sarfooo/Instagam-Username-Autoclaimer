@@ -24,9 +24,11 @@ The claim worker writes HTTP bytes directly to a TLS connection. The transport o
 
 ![Original terminal screenshot showing the confirmed @sm6 claim](terminal_1.png)
 
-**Single-check mode mockup**
+**Single-check mode**
 
-![Single-check terminal mockup showing @vanta, R/s 245,362 and C/s 0](terminal_3.png)
+![Sample single-check terminal output](terminal_3.png)
+
+*Sample output.*
 
 ## Source guide
 
