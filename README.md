@@ -29,21 +29,14 @@ Batching shares request overhead across multiple handles, and the separate claim
 
 ## Terminal output
 
-The first two panels are transcribed excerpts from the supplied screenshots.
-
-**Watchlist detections and confirmed claims**
-
-![Transcribed terminal excerpt showing watchlist detections and confirmed claims](terminal-monitor-log.svg)
-
 **Confirmed claim for @sm6**
 
 ![Transcribed terminal excerpt showing the sm6 claim and its status counters](terminal-claim-log.svg)
 
-**Single-check display example**
+**Single check mode**
 
-![Illustrative single-check display with R/s 200,000 and C/S 0](terminal-single-check-example.svg)
+![Sample single-check Autoclaiming status with R/s 200,000 and C/S 0](terminal-single-check-example.svg)
 
-The third panel shows example values. In the current source, the terminal derives `R/s` from the change in the attempt counter over a sampling interval and computes `C/s` using the configured batch size.
 
 ## Source guide
 
@@ -54,4 +47,3 @@ The module declares Go 1.20 and uses fasthttp v1.52.0. [Module definition](go.mo
 | [main.go](main.go), [state.go](state.go) | Input loading, watchlist state, prebuilt request data, worker startup, and counters |
 | [bulk.go](bulk.go), [graphql.go](graphql.go), [fasthttp.go](fasthttp.go) | Watchlist checks and pooled HTTP client setup |
 | [spammer.go](spammer.go), [tls.go](tls.go) | Claim worker and TCP/TLS connection lifecycle |
-| [helper.go](helper.go), [apis.go](apis.go) | Account lookups, outcome verification, and notifications |
