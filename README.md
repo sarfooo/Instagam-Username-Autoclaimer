@@ -1,28 +1,57 @@
 # Instagram Username Autoclaimer
 
-A Go command-line program that watches Instagram handles and tries to claim a selected username. It can track a list of handles while a separate worker submits username-change requests for the target. When a check suggests that a handle has changed hands, the program looks up the account again to verify the result.
+A Go command-line tool that watches Instagram usernames and attempts to claim a selected handle. The monitor checks which account holds each name on a watchlist. A separate worker submits username-change requests for the target while monitoring continues. When a response suggests that a handle changed hands, a follow-up lookup verifies the result.
 
 ## Features
 
-- **Watchlist checks.** The monitor keeps an account ID for each watched handle. It supports single-handle and batched checks, with goroutines taking work from Go channels. A batch puts several checks in one HTTP request.
-- **Claim attempts.** The worker in `spammer.go` sends repeated username-change requests for the selected handle and counts its attempts. It uses its own connection, so a batch of watchlist checks can be in flight at the same time.
-- **Verification and notifications.** A follow-up lookup helps distinguish a successful claim, a move to another account, a deactivation, and a false detection. The terminal reports request activity and goroutine counts, and Discord webhooks report selected events.
+- **Single and batched monitoring.** Single checks inspect one username at a time. Batched checks put several usernames in one HTTP request, so the checks share request overhead. Go channels distribute work among monitoring goroutines.
+- **Independent claim worker.** The worker in `spammer.go` makes repeated claim attempts over its own TCP/TLS connection.
+- **Account-state verification.** The program can report a confirmed claim, a username swap, a deactivation, or a false detection. It shows activity and attempt counters in the terminal and can publish selected events to Discord.
+
+## State and request preparation
+
+The watchlist associates each username with an account ID. Comparing the stored ID with a follow-up lookup helps the program distinguish a real account change from an unexpected monitoring response.
+
+During initialization, `state.go` prepares request bodies and the byte patterns used to recognize expected responses. The monitor reuses that data across checks. The claim path prepares a complete HTTP message ahead of time. The worker can write those bytes to the TLS connection with the request fields already serialized.
 
 ## Networking
 
-Both workers send HTTP requests. The monitor lets fasthttp manage its connections. The claim worker manages its TCP/TLS connection directly.
+Both paths send HTTP requests. The monitor hands its requests to an HTTP client, while the claim worker manages its socket directly.
 
-**Monitor.** `fasthttp.go` configures the HTTP clients and their connection limits. The clients can reuse connections between checks. Request and response objects also come from pools, which avoids allocating a new pair for every check. Batching reduces the number of requests needed for a watchlist, while goroutines allow other checks to continue when a request is waiting for a response.
+| Design choice | What the code does |
+| --- | --- |
+| Reuse HTTP connections | `fasthttp.go` configures the monitoring clients and their connection limits. A live connection can serve several checks without another TCP setup and TLS handshake for each request. |
+| Reuse request and response objects | The monitor takes HTTP message objects from fasthttp pools and reuses them across checks. This reduces allocations while requests are built and responses are parsed. |
+| Manage a separate TCP/TLS connection | `tls.go` opens the claim worker’s TCP socket, completes the TLS handshake, and handles warm-up and refresh. The socket uses keepalive and `TCP_NODELAY`. |
+| Write directly and buffer reads | The claim worker writes serialized HTTP bytes to the TLS stream. A buffered reader feeds the HTTP response parser. |
 
-**Claim worker.** `tls.go` opens the TCP socket, sets keepalive and TCP_NODELAY, and completes the TLS handshake. It also handles connection warm-up and refresh. `spammer.go` writes already serialized HTTP requests to the TLS connection, and the transport uses a buffered reader for responses. With a connection already open and the request bytes prepared, a claim attempt can skip opening a socket, negotiating TLS, and formatting the request again.
+Batching shares request overhead across multiple handles, and the separate claim connection lets a write proceed independently of the monitoring client. The repository has no controlled benchmark comparing these choices with other implementations.
+
+## Terminal output
+
+The first two panels are transcribed excerpts from the supplied screenshots.
+
+**Watchlist detections and confirmed claims**
+
+![Transcribed terminal excerpt showing watchlist detections and confirmed claims](terminal-monitor-log.svg)
+
+**Confirmed claim for @sm6**
+
+![Transcribed terminal excerpt showing the sm6 claim and its status counters](terminal-claim-log.svg)
+
+**Single-check display example**
+
+![Illustrative single-check display with R/s 200,000 and C/S 0](terminal-single-check-example.svg)
+
+The third panel shows example values. In the current source, the terminal derives `R/s` from the change in the attempt counter over a sampling interval and computes `C/s` using the configured batch size.
 
 ## Source guide
 
-The module declares Go 1.20 and depends on fasthttp v1.52.0. [go.mod](go.mod)
+The module declares Go 1.20 and uses fasthttp v1.52.0. [Module definition](go.mod)
 
-| Files | Where to look |
+| Files | Responsibility |
 | --- | --- |
-| [main.go](main.go), [state.go](state.go) | Startup, worker creation, watchlist state, and request preparation |
-| [bulk.go](bulk.go), [graphql.go](graphql.go), [fasthttp.go](fasthttp.go) | Watchlist checks and the pooled HTTP client |
-| [spammer.go](spammer.go), [tls.go](tls.go) | The claim loop and its TCP/TLS connection |
-| [helper.go](helper.go), [apis.go](apis.go) | Follow-up account lookups, event classification, and notifications |
+| [main.go](main.go), [state.go](state.go) | Input loading, watchlist state, prebuilt request data, worker startup, and counters |
+| [bulk.go](bulk.go), [graphql.go](graphql.go), [fasthttp.go](fasthttp.go) | Watchlist checks and pooled HTTP client setup |
+| [spammer.go](spammer.go), [tls.go](tls.go) | Claim worker and TCP/TLS connection lifecycle |
+| [helper.go](helper.go), [apis.go](apis.go) | Account lookups, outcome verification, and notifications |
