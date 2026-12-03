@@ -1,24 +1,51 @@
 # Instagram Username Autoclaimer
 
-A Go tool that monitors a list of Instagram usernames for changes and automatically attempts to claim a target username. Its performance goal is to keep the delay between detecting a change and making the claim attempt low, even while it checks other usernames. The program also rechecks the username’s account state so it can distinguish a confirmed change from a false detection.
+Instagram Username Autoclaimer is a Go command-line program that watches Instagram usernames for changes and automatically attempts to claim a selected handle. It also checks whether a detected change was real and reports the outcome in the terminal or through Discord notifications.
 
-## Low-latency features
+The project has two main jobs. The monitor follows a watchlist and checks which Instagram account currently holds each name. The claimer handles username-change attempts for the target. A handle can move to another account, its original account can be deactivated, or a check can return an unexpected result that looks like a change. The program follows up on these signals to determine what happened.
 
-| Feature | What the code does | Why it matters |
-| --- | --- | --- |
-| Batched username monitoring | Groups multiple username checks into a request. Goroutines run monitoring workers concurrently, and channels coordinate which names they check. | A batch shares request overhead across several names. Concurrent workers can keep making progress while another request waits on the network. |
-| Pooled HTTP monitoring | Uses [fasthttp](https://github.com/valyala/fasthttp) with reusable connections and pooled request and response objects. | Reuse reduces connection setup and object allocation in a frequently repeated operation. |
-| Separate TCP/TLS claim transport | Uses a custom TCP/TLS connection for claim attempts, with connection warm-up, keepalive, connection refresh, and buffered response reads. | A ready connection can avoid doing a TCP connection setup and TLS handshake during the claim attempt. |
-| Prebuilt request data | Prepares monitoring payloads and serialized claim request data ahead of time. | That moves request formatting out of the time-sensitive path. |
+## Features
 
-## Verification and reporting
+- **Username watchlist.** Tracks multiple handles and associates them with account IDs. The account ID gives the program a second piece of information to compare when a name appears to change.
+- **Concurrent monitoring.** Runs availability checks in Go goroutines and coordinates work through channels. The monitor supports both individual requests and batched checks across multiple usernames.
+- **Automatic claim attempts.** Runs the claim logic separately from the monitoring workers. Claim requests use a dedicated transport and can be prepared in advance.
+- **Reusable network connections.** The HTTP client uses connection and object pooling. The custom TCP/TLS transport handles handshakes, connection warm-up, keepalive, connection refresh, and buffered response reads.
+- **Account-state verification.** Performs a follow-up profile lookup to distinguish a confirmed event from a false detection. It can report a username swap, a deactivation, or a successful claim.
+- **Notifications and live status.** Sends supported events through Discord webhooks. The terminal displays the watchlist size, request activity, goroutine counts, and the number of attempts when the claim worker stops.
 
-- **Account-state verification.** Follow-up lookups check whether an apparent username change actually occurred. The tool tracks outcomes such as swaps, deactivations, and false detections.
-- **Discord notifications.** Webhooks report username events and confirmed claims.
-- **Runtime counters.** The terminal reports request rate and active goroutines so you can see how much work the process is doing as it runs.
+## How it works
 
-## How it differs from a basic claimer
+1. **Initialize state.** The program loads its local inputs, builds the in-memory watchlist, and prepares reusable request data.
+2. **Monitor the watchlist.** Monitoring workers check usernames concurrently and compare the responses with the state already recorded for each handle.
+3. **Handle claim attempts.** A separate claim worker handles username-change requests for the target. Its transport manages the connection lifecycle independently of the watchlist workers.
+4. **Verify and report.** Follow-up checks classify the observed change. The program logs the result and can send a Discord notification for a supported event.
 
-A simple implementation might poll individual usernames in sequence and open a connection when it needs to submit a claim. This project treats monitoring throughput and claim latency as separate problems. Batched, concurrent checks help cover a watchlist, while the dedicated transport reduces the amount of work required to submit a claim attempt. The follow-up lookup also gives the tool a way to check whether a signal led to a real account-state change.
+## Technical specification
 
-There are no published latency benchmarks or head-to-head results in this repository. The differences above describe the implementation and its intended performance advantages.
+| Component | Implementation |
+| --- | --- |
+| Language | Go 1.20, as declared in [go.mod](go.mod) |
+| Interface | Command-line program with terminal status reporting |
+| Concurrency | Go goroutines and channels for monitoring work and background tasks |
+| Monitoring transport | [fasthttp](https://github.com/valyala/fasthttp) v1.52.0 with pooled HTTP request and response objects |
+| Claim transport | Go standard-library TCP and TLS with buffered response reads |
+| State | In-memory username and account-ID tracking, plus prebuilt request data |
+| Event outputs | Terminal reporting and Discord webhooks |
+
+## Design differences
+
+A basic polling client can assign one check to each username and submit an account change through the same HTTP client. This project separates those workloads. Batching reduces the number of network round trips needed to check a watchlist, while separating the claim worker lets it manage its own transport. The custom transport can reuse a connection that has completed its handshake, and prebuilt request data reduces the amount of formatting done during a claim attempt.
+
+A monitoring response is an initial signal. The follow-up account lookup is what allows the program to distinguish an actual change from a false detection. The repository contains no published benchmark suite, so this comparison describes the design choices and their expected effects.
+
+## Repository layout
+
+| Source | Responsibility |
+| --- | --- |
+| [main.go](main.go) | Program startup, worker coordination, and terminal status |
+| [state.go](state.go) | In-memory state and request preparation |
+| [bulk.go](bulk.go) and [graphql.go](graphql.go) | Monitoring workers and response handling |
+| [fasthttp.go](fasthttp.go) | HTTP client construction and pooled message objects |
+| [tls.go](tls.go) | Custom TCP/TLS transport and connection lifecycle |
+| [helper.go](helper.go) and [apis.go](apis.go) | Account lookups, outcome verification, and notifications |
+| [globals.go](globals.go) and [utils.go](utils.go) | Shared state and utility functions |
