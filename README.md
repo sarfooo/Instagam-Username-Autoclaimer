@@ -8,7 +8,7 @@ The project has two main jobs. The monitor follows a watchlist and checks which 
 
 - **Username watchlist.** Tracks multiple handles and associates them with account IDs. The account ID gives the program a second piece of information to compare when a name appears to change.
 - **Concurrent monitoring.** Runs availability checks in Go goroutines and coordinates work through channels. The monitor supports both individual requests and batched checks across multiple usernames.
-- **Automatic claim attempts.** Runs the claim logic separately from the monitoring workers. Claim requests use a dedicated transport and can be prepared in advance.
+- **Automatic claim attempts.** The claim worker in [spammer.go](spammer.go) submits repeated username-change requests independently of the monitoring workers.
 - **Reusable network connections.** The HTTP client uses connection and object pooling. The custom TCP/TLS transport handles handshakes, connection warm-up, keepalive, connection refresh, and buffered response reads.
 - **Account-state verification.** Performs a follow-up profile lookup to distinguish a confirmed event from a false detection. It can report a username swap, a deactivation, or a successful claim.
 - **Notifications and live status.** Sends supported events through Discord webhooks. The terminal displays the watchlist size, request activity, goroutine counts, and the number of attempts when the claim worker stops.
@@ -19,6 +19,10 @@ The project has two main jobs. The monitor follows a watchlist and checks which 
 2. **Monitor the watchlist.** Monitoring workers check usernames concurrently and compare the responses with the state already recorded for each handle.
 3. **Handle claim attempts.** A separate claim worker handles username-change requests for the target. Its transport manages the connection lifecycle independently of the watchlist workers.
 4. **Verify and report.** Follow-up checks classify the observed change. The program logs the result and can send a Discord notification for a supported event.
+
+## Claim worker (spammer.go)
+
+[spammer.go](spammer.go) implements the claim worker. It sends repeated requests to change the username on a claiming account to the target handle. It uses a dedicated TCP/TLS connection and tracks attempts for the runtime status display. The monitoring workers continue checking the watchlist separately. A submitted request counts as an attempt, and a separate account lookup is used to verify who actually holds the handle.
 
 ## Technical specification
 
@@ -46,6 +50,7 @@ A monitoring response is an initial signal. The follow-up account lookup is what
 | [state.go](state.go) | In-memory state and request preparation |
 | [bulk.go](bulk.go) and [graphql.go](graphql.go) | Monitoring workers and response handling |
 | [fasthttp.go](fasthttp.go) | HTTP client construction and pooled message objects |
+| [spammer.go](spammer.go) | Claim worker that submits and counts username-change attempts |
 | [tls.go](tls.go) | Custom TCP/TLS transport and connection lifecycle |
 | [helper.go](helper.go) and [apis.go](apis.go) | Account lookups, outcome verification, and notifications |
 | [globals.go](globals.go) and [utils.go](utils.go) | Shared state and utility functions |
