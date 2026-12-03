@@ -6,7 +6,9 @@ A Go command-line tool for tracking Instagram handles and attempting to claim a 
 
 **Watchlist state.** At startup, `state.go` prepares the request bodies and the byte patterns the monitor expects to find in responses. It also records which watchlist entries belong to each batch. That lets a worker select a prepared request and map the response back to individual handles without rebuilding the batch on every pass.
 
-**Single and batched checks.** Monitoring workers receive an index over a Go channel. A single check uses the index to select one handle. A batch check uses it to select a request containing multiple handles. After receiving a response, the worker checks the relevant entries against their saved patterns. When a response suggests a change, the worker flags that handle for verification.
+**Single and batched checks.** Monitoring workers receive an index over a Go channel. A single check uses the index to select one handle. A batch check uses it to select a request containing multiple handles. After receiving a response, the worker checks the relevant entries against their saved patterns. When a response suggests a change, the monitor sets the target for the claim workers before sending a claim request itself.
+
+**Claim handoff.** The claim workers run in their own goroutines. They send a placeholder request while idle. When they see a target set by the monitor, they switch to the prepared request for that handle and begin submitting claim attempts. The monitor performs the ownership lookup after its own claim write.
 
 **Ownership verification.** `helper.go` looks up the current account ID and compares it with the saved ID. If they match, it logs a false detection. If the owner changed or the handle could not be resolved, the helper checks the account state before classifying the event. The terminal reports detections and confirmed claims alongside the attempt counter. Discord webhooks report selected outcomes.
 
