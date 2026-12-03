@@ -1,9 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="94" viewBox="0 0 800 94" role="img" aria-label="SINGLE CHECK MODE  /  SAMPLE OUTPUT">
-<title>SINGLE CHECK MODE  /  SAMPLE OUTPUT</title>
-<rect width="800" height="94" rx="10" fill="#131a24"/>
-<path d="M0 42H800" stroke="#374659"/>
-<g font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">
-<text x="22" y="26" fill="#91a5ba" font-weight="bold">SINGLE CHECK MODE  /  SAMPLE OUTPUT</text>
-<text x="22" y="67" fill="#d9e2ee">[/] Autoclaiming - Attempts: 84,631,729 | R/s: 200,000 | C/S: 0 | RLs: 185</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="834" height="129" viewBox="0 0 834 129" role="img" aria-label="Sample terminal output for fictional handle demo_q7x">
+  <title>Single check mode — sample output</title>
+  <rect width="834" height="129" fill="#1c1c1c"/>
+  <path d="M3 0V129" stroke="#262626" stroke-width="5"/>
+  <g fill="#d9e2ee" font-family="Consolas, Menlo, 'Liberation Mono', monospace" font-size="13">
+    <text x="8" y="24">2026/02/04 16:41:58 @demo_q7x has been swapped to 00000074129</text>
+    <text x="8" y="54">2026/02/04 16:41:58 <tspan fill="#00d87f">Successfully</tspan> autoclaimed @demo_q7x</text>
+    <text x="8" y="84">[/] Autoclaiming - Attempts: 707,023,417 | R/s: 20,000 | C/S: 0 | RLs: 185</text>
+    <text x="819" y="114" text-anchor="end" fill="#aab0b7" font-size="10">SAMPLE OUTPUT</text>
+  </g>
 </svg>
