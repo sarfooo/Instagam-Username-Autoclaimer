@@ -14,7 +14,9 @@ A Go command-line tool that watches Instagram usernames and repeatedly attempts 
 
 At startup, [main.go](main.go) loads the local inputs and starts the workers. [state.go](state.go) builds the in-memory watchlist and prepares request data. From there, the monitor and claimer run concurrently. [bulk.go](bulk.go) and [graphql.go](graphql.go) handle the watchlist checks. [spammer.go](spammer.go) handles the username-change attempts, leaving [helper.go](helper.go) and [apis.go](apis.go) to look up the account state and report the outcome.
 
-The two workloads use different transports. The monitor uses a pooled HTTP client and reuses request and response objects. The claim worker uses the TCP/TLS code in [tls.go](tls.go), which handles connection warm-up, keepalive, refresh, and buffered response reads. Keeping transport setup and request preparation separate from submission reduces the work that has to happen during an individual claim attempt.
+**Monitoring over HTTP.** [fasthttp.go](fasthttp.go) configures the HTTP clients, including connection limits, and allocates request and response objects from pools. The monitoring goroutines pass work through channels and hand requests to those clients. A batch can carry several username checks over one HTTP request, and a reusable connection can serve more than one request. Connection reuse reduces repeated network setup, while object pooling reduces Go heap allocations.
+
+**Claiming over TCP/TLS.** [tls.go](tls.go) opens a TCP socket, enables keepalive and TCP_NODELAY, wraps the socket in TLS, and performs the handshake. The connection is warmed up and can be refreshed over its lifetime. The claim worker writes pre-serialized HTTP request bytes directly to the TLS stream. On the receive side, a buffered reader feeds the HTTP response parser. The TCP connection, TLS handshake, and request formatting have their own lifecycle, so an attempt can reuse a live connection and already prepared bytes.
 
 A simple polling client can make one request per handle and send account changes through the same client. This project's design lets the monitoring workers cover a watchlist with batches while the claimer manages its own connection. It also distinguishes a request that was submitted from a claim that was confirmed. Published benchmarks would be needed to quantify the performance difference.
 
@@ -25,7 +27,7 @@ A simple polling client can make one request per handle and send account changes
 | Language | Go 1.20, as declared in [go.mod](go.mod) |
 | Interface | Command-line application |
 | Monitoring client | [fasthttp](https://github.com/valyala/fasthttp) v1.52.0, configured in [fasthttp.go](fasthttp.go) |
-| Claim transport | Go standard-library TCP and TLS with buffered response reads |
+| Claim transport | Go standard-library TCP and TLS, direct request writes, and buffered HTTP response parsing |
 | Concurrency | Goroutines and channels for background workers and monitoring work |
 | State | In-memory watchlist, account IDs, and prepared request data |
 | Outputs | Terminal counters and Discord webhook notifications |
