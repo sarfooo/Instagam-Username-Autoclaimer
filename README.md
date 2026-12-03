@@ -1,18 +1,20 @@
 # Instagram Username Autoclaimer
 
-A Go CLI that monitors Instagram usernames and tries to claim a selected handle. The monitor checks a watchlist while a separate worker submits username-change requests. Follow-up account lookups distinguish confirmed claims from swaps, deactivations, and false detections. The terminal shows request activity and claim attempts, and Discord webhooks report selected events.
+A Go command-line tool for tracking Instagram handles and attempting to claim a target username. It stores the account ID last seen with each handle so an unexpected response can be checked against the account that currently owns the name.
 
 ## Features
 
-- **Single and batched checks.** A request can check one username or several. Goroutines run checks concurrently, and channels distribute the work. A batch shares request overhead across the names it covers.
-- **Prepared state.** At startup, the program records the account ID associated with each watched username and builds monitoring request bodies and expected response patterns. Workers reuse those bodies and patterns across checks. A follow-up lookup compares the observed account against the stored ID.
-- **Independent claim worker.** The worker in `spammer.go` submits attempts on its own connection while watchlist checks continue. The claim request is serialized ahead of time so the worker can send the prepared bytes.
+**Watchlist state.** At startup, `state.go` prepares the request bodies and the byte patterns the monitor expects to find in responses. It also records which watchlist entries belong to each batch. That lets a worker select a prepared request and map the response back to individual handles without rebuilding the batch on every pass.
+
+**Single and batched checks.** Monitoring workers receive an index over a Go channel. A single check uses the index to select one handle. A batch check uses it to select a request containing multiple handles. After receiving a response, the worker checks the relevant entries against their saved patterns. When a response suggests a change, the worker flags that handle for verification.
+
+**Ownership verification.** `helper.go` looks up the current account ID and compares it with the saved ID. If they match, it logs a false detection. If the owner changed or the handle could not be resolved, the helper checks the account state before classifying the event. The terminal reports detections and confirmed claims alongside the attempt counter. Discord webhooks report selected outcomes.
 
 ## Networking
 
-The monitor uses fasthttp to pool connections and reuse request and response objects. Connection reuse saves repeated network setup. Object reuse reduces allocations while the monitor builds requests and parses responses. [fasthttp.go](fasthttp.go)
+**Monitoring.** A monitoring worker acquires its fasthttp request and response objects before entering the loop. It changes the request body as it moves through the watchlist and reuses the same objects. The client maintains a separate connection pool, so a worker can send the next check over an existing socket. [fasthttp.go](fasthttp.go) · [bulk.go](bulk.go) · [graphql.go](graphql.go)
 
-The claim worker writes HTTP bytes directly to a TLS connection. The transport opens the TCP socket, sets keepalive and `TCP_NODELAY`, completes the TLS handshake, and manages connection warm-up and refresh. A buffered reader supplies the response parser. [tls.go](tls.go)
+**Claim attempts.** The worker in `spammer.go` writes a pre-serialized HTTP message to its TLS connection and reads the response through a buffered reader. `tls.go` owns socket setup, including keepalive and `TCP_NODELAY`, plus the TLS handshake, connection warm-up, and refresh. Preparing the request and opening the connection separately keeps both jobs out of the write itself. [spammer.go](spammer.go) · [tls.go](tls.go)
 
 ## Terminal output
 
