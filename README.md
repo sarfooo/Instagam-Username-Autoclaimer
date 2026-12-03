@@ -16,9 +16,17 @@ The claim worker writes HTTP bytes directly to a TLS connection. The transport o
 
 ## Terminal output
 
-**Single check mode**
+**Username monitoring**
 
-![Sample single-check terminal output for @demo_q7x with R/s 20,000 and C/S 0](terminal-single-check-example.svg)
+![Original terminal screenshot showing username changes and confirmed claims](terminal_2.png)
+
+**Batch mode**
+
+![Original terminal screenshot showing the confirmed @sm6 claim](terminal_1.png)
+
+**Single-check mode mockup**
+
+![Single-check terminal mockup showing @vanta, R/s 245,362 and C/s 0](terminal_3.png)
 
 ## Source guide
 
