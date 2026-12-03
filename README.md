@@ -14,9 +14,9 @@ A Go command-line tool for tracking Instagram handles and attempting to claim a 
 
 ## Networking
 
-**Monitoring.** A monitoring worker acquires its fasthttp request and response objects before entering the loop. It changes the request body as it moves through the watchlist and reuses the same objects. The client maintains a separate connection pool, so a worker can send the next check over an existing socket. [fasthttp.go](fasthttp.go) · [bulk.go](bulk.go) · [graphql.go](graphql.go)
+**Monitoring.** Each worker acquires its fasthttp request and response objects before the loop and reuses them across checks. That reduces per-check allocations and pressure on Go’s garbage collector. The client pools connections separately, so checks can reuse an established TLS connection. [fasthttp.go](fasthttp.go) · [bulk.go](bulk.go) · [graphql.go](graphql.go)
 
-**Claim attempts.** The worker in `spammer.go` writes a pre-serialized HTTP message to its TLS connection and reads the response through a buffered reader. `tls.go` owns socket setup, including keepalive and `TCP_NODELAY`, plus the TLS handshake, connection warm-up, and refresh. Preparing the request and opening the connection separately keeps both jobs out of the write itself. [spammer.go](spammer.go) · [tls.go](tls.go)
+**Claim attempts.** For low latency, the worker writes pre-serialized HTTP bytes directly to an established TLS connection. That keeps HTTP request construction, client dispatch, and the TCP/TLS handshake out of the send path. `tls.go` handles keepalive, `TCP_NODELAY`, connection warm-up and refresh, and buffered response reads. [spammer.go](spammer.go) · [tls.go](tls.go)
 
 ## Terminal output
 
@@ -33,6 +33,8 @@ A Go command-line tool for tracking Instagram handles and attempting to claim a 
 ![Sample single-check terminal output](terminal_3.png)
 
 *Sample output.*
+
+Deployed on a GTHOST Bare Metal Ryzen Server.
 
 ## Source guide
 
