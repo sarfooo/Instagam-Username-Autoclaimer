@@ -1,49 +1,32 @@
 # Instagram Username Autoclaimer
 
-A Go command-line tool that watches Instagram usernames and attempts to claim a selected handle. The monitor checks which account holds each name on a watchlist. A separate worker submits username-change requests for the target while monitoring continues. When a response suggests that a handle changed hands, a follow-up lookup verifies the result.
+A Go CLI that monitors Instagram usernames and tries to claim a selected handle. The monitor checks a watchlist while a separate worker submits username-change requests. Follow-up account lookups distinguish confirmed claims from swaps, deactivations, and false detections. The terminal shows request activity and claim attempts, and Discord webhooks report selected events.
 
 ## Features
 
-- **Single and batched monitoring.** Single checks inspect one username at a time. Batched checks put several usernames in one HTTP request, so the checks share request overhead. Go channels distribute work among monitoring goroutines.
-- **Independent claim worker.** The worker in `spammer.go` makes repeated claim attempts over its own TCP/TLS connection.
-- **Account-state verification.** The program can report a confirmed claim, a username swap, a deactivation, or a false detection. It shows activity and attempt counters in the terminal and can publish selected events to Discord.
-
-## State and request preparation
-
-The watchlist associates each username with an account ID. Comparing the stored ID with a follow-up lookup helps the program distinguish a real account change from an unexpected monitoring response.
-
-During initialization, `state.go` prepares request bodies and the byte patterns used to recognize expected responses. The monitor reuses that data across checks. The claim path prepares a complete HTTP message ahead of time. The worker can write those bytes to the TLS connection with the request fields already serialized.
+- **Single and batched checks.** A request can check one username or several. Goroutines run checks concurrently, and channels distribute the work. A batch shares request overhead across the names it covers.
+- **Prepared state.** At startup, the program records the account ID associated with each watched username and builds monitoring request bodies and expected response patterns. Workers reuse those bodies and patterns across checks. A follow-up lookup compares the observed account against the stored ID.
+- **Independent claim worker.** The worker in `spammer.go` submits attempts on its own connection while watchlist checks continue. The claim request is serialized ahead of time so the worker can send the prepared bytes.
 
 ## Networking
 
-Both paths send HTTP requests. The monitor hands its requests to an HTTP client, while the claim worker manages its socket directly.
+The monitor uses fasthttp to pool connections and reuse request and response objects. Connection reuse saves repeated network setup. Object reuse reduces allocations while the monitor builds requests and parses responses. [fasthttp.go](fasthttp.go)
 
-| Design choice | What the code does |
-| --- | --- |
-| Reuse HTTP connections | `fasthttp.go` configures the monitoring clients and their connection limits. A live connection can serve several checks without another TCP setup and TLS handshake for each request. |
-| Reuse request and response objects | The monitor takes HTTP message objects from fasthttp pools and reuses them across checks. This reduces allocations while requests are built and responses are parsed. |
-| Manage a separate TCP/TLS connection | `tls.go` opens the claim worker’s TCP socket, completes the TLS handshake, and handles warm-up and refresh. The socket uses keepalive and `TCP_NODELAY`. |
-| Write directly and buffer reads | The claim worker writes serialized HTTP bytes to the TLS stream. A buffered reader feeds the HTTP response parser. |
-
-Batching shares request overhead across multiple handles, and the separate claim connection lets a write proceed independently of the monitoring client. The repository has no controlled benchmark comparing these choices with other implementations.
+The claim worker writes HTTP bytes directly to a TLS connection. The transport opens the TCP socket, sets keepalive and `TCP_NODELAY`, completes the TLS handshake, and manages connection warm-up and refresh. A buffered reader supplies the response parser. [tls.go](tls.go)
 
 ## Terminal output
 
-**Confirmed claim for @sm6**
-
-![Transcribed terminal excerpt showing the sm6 claim and its status counters](terminal-claim-log.svg)
-
 **Single check mode**
 
-![Sample single-check Autoclaiming status with R/s 200,000 and C/S 0](terminal-single-check-example.svg)
-
+![Sample single-check terminal output for @demo_q7x with R/s 20,000 and C/S 0](terminal-single-check-example.svg)
 
 ## Source guide
 
-The module declares Go 1.20 and uses fasthttp v1.52.0. [Module definition](go.mod)
+The module declares Go 1.20 and fasthttp v1.52.0. [go.mod](go.mod)
 
-| Files | Responsibility |
+| Source | Responsibility |
 | --- | --- |
-| [main.go](main.go), [state.go](state.go) | Input loading, watchlist state, prebuilt request data, worker startup, and counters |
-| [bulk.go](bulk.go), [graphql.go](graphql.go), [fasthttp.go](fasthttp.go) | Watchlist checks and pooled HTTP client setup |
-| [spammer.go](spammer.go), [tls.go](tls.go) | Claim worker and TCP/TLS connection lifecycle |
+| [main.go](main.go), [state.go](state.go) | Startup, watchlist state, request preparation, and counters |
+| [bulk.go](bulk.go), [graphql.go](graphql.go) | Watchlist checks and response handling |
+| [spammer.go](spammer.go), [tls.go](tls.go) | Claim worker and TCP/TLS transport |
+| [helper.go](helper.go), [apis.go](apis.go) | Account lookups, verification, and notifications |
