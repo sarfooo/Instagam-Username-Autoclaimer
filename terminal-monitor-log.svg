@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="209" viewBox="0 0 800 209" role="img" aria-label="MONITOR LOG  /  TRANSCRIBED EXCERPT">
+<title>MONITOR LOG  /  TRANSCRIBED EXCERPT</title>
+<rect width="800" height="209" rx="10" fill="#131a24"/>
+<path d="M0 42H800" stroke="#374659"/>
+<g font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">
+<text x="22" y="26" fill="#91a5ba" font-weight="bold">MONITOR LOG  /  TRANSCRIBED EXCERPT</text>
+<text x="22" y="67" fill="#d9e2ee">2026/02/03 13:01:10  Detected @57f</text>
+<text x="22" y="90" fill="#d9e2ee">2026/02/03 13:03:06  Detected @c5w</text>
+<text x="22" y="113" fill="#51dfa1">2026/02/03 13:03:08  Successfully autoclaimed @c5w</text>
+<text x="22" y="136" fill="#d9e2ee">2026/02/03 18:34:48  Detected @fwk</text>
+<text x="22" y="159" fill="#d9e2ee">2026/02/03 20:19:41  Detected @5lr</text>
+<text x="22" y="182" fill="#51dfa1">2026/02/03 20:19:43  Successfully autoclaimed @5lr</text>
+</g>
+</svg>
