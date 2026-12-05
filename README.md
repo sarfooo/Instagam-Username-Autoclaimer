@@ -1,30 +1,26 @@
 # Instagram Username Autoclaimer
 
-Instagram Username Autoclaimer is a Go application that monitors a watchlist of Instagram handles, attempts to acquire a handle when its ownership appears to change, and verifies which account holds it afterward.
+An Instagram handle is the unique `@name` used to mention an account or find its profile. Short handles and names that match a brand across platforms are especially desirable. When one becomes available, several people may already be watching for the chance to claim it. This Go program monitors a list of those handles and automatically requests a username change on one of its own accounts when it detects a possible release.
 
-An Instagram username serves as both a public identity and an address: the same handle appears in profile URLs, mentions, and links shared outside the platform. For a creator or business already known by a particular name, acquiring its exact spelling lets people find the account using the identity they already recognize. Because only one account can hold a given handle, several people may be waiting for the same owner to rename an account.
+Competing for a handle involves two delays. The first is the time between its release and the monitor’s next check of that name. The second is the time from detection until Instagram receives the claim. A monitor can check a long list quickly and still lose a particular name to a competitor whose check landed sooner or whose request spent less time in transit.
 
-That competition gives the project two distinct performance constraints. A release can go unnoticed until the next check of that particular handle, even while the monitor is processing thousands of other names. Once a change is detected, the outcome depends on how quickly a claim reaches Instagram relative to competing requests. Watchlist coverage, local processing time, and the server’s network path each affect a different part of that interval.
+## Monitoring the watchlist
 
-## Watchlist and change detection
+Each watchlist entry contains a handle and the ID of the account last seen using it. If an account changes its handle, its ID stays the same. Keeping both gives the monitor a record of who held the name before a claim attempt.
 
-The watchlist records a username alongside its last known account ID. This distinction matters when an account changes its name: the username can pass to another account, while the ID continues to identify the original owner. At startup, `buildState` groups watchlist entries into batches and prepares both the request data and the byte patterns expected in the responses. Each batch retains the indexes of its members, so a worker can associate a missing pattern with a specific handle. [Watchlist implementation](state.go)
+At startup, `buildState` divides the list into batches. For each batch it prepares the request and records which entries to look for in the reply. The bulk monitor can then check several names in one round trip: it decompresses the reply once and searches for the byte pattern associated with each name. A missing pattern identifies the handle worth attempting. The program also supports checking one handle per request. In both modes, each worker reuses its request and response objects across checks to cut down on allocations. [Watchlist preparation](state.go) · [Batch checks](bulk.go) · [Single-handle checks](graphql.go)
 
-The bulk monitor checks multiple handles in one network round trip. It decompresses the response once and searches the resulting bytes for each member of the batch. The single-handle monitor checks one entry per request. Both approaches reuse request and response objects across iterations, reducing repeated allocations in the polling loop. [Batch monitor](bulk.go) · [Single-handle monitor](graphql.go)
+## Submitting a claim
 
-## Claim latency
+The bulk monitor has the HTTP request for each target handle ready before it starts polling. When a match disappears, the monitor writes the corresponding request to an open TLS connection. Separate claim workers can pick up the same target using their own connections. Preparing the request bytes and completing the TCP and TLS handshakes in advance removes that work from the interval when other claimers are competing for the name. The remaining delay includes the network trip from the host running the program to Instagram and the time Instagram takes to process the request. [Claim workers](spammer.go) · [TCP and TLS connections](tls.go)
 
-When an expected match disappears, the bulk monitor selects the prepared HTTP request for that handle, makes it available to the claim workers, and writes it to an established TLS connection. The workers run in separate goroutines with their own connections and buffered readers. Request serialization, TCP connection setup, and TLS negotiation have already taken place by the time the monitor detects the change. [Claim workers](spammer.go) · [Transport](tls.go)
+## Verifying the result
 
-This design moves local setup costs outside the interval between detection and submission. Network transit and remote processing still contribute to the time until Instagram accepts a request. The terminal’s request counter describes monitoring activity. It cannot establish the elapsed time between a username’s release and its acquisition.
-
-## Ownership verification
-
-A change in a monitoring response is provisional. After the attempt, `isUsernameClaimed` resolves the username again and compares the returned account ID with the saved owner. An unchanged ID is logged as a false detection. If the handle now resolves to a different ID, the program checks it against the accounts participating in the run. Only a matching account produces a confirmed claim. [Verification logic](helper.go)
+A detection means the monitor received an unexpected reply. To determine what happened, `isUsernameClaimed` looks up the handle again. If it still belongs to the original account ID, the program records a false detection. If another account holds it, the program compares the new owner’s ID with the IDs of its own accounts. A match confirms the claim. This final lookup distinguishes acquiring the handle from merely observing someone else acquire it. [Ownership checks](helper.go)
 
 ## Terminal output
 
-The following examples show watchlist activity, batch monitoring, and single-handle checks from a deployment on a GTHOST Ryzen bare-metal server.
+The screenshots show watchlist activity and claim results from a deployment on a GTHOST Ryzen bare-metal server. The attempt counter measures activity during the run. A batch can cover several handles, so the counter alone cannot tell you how often any individual name was checked.
 
 ![Watchlist activity and claim results](terminal_2.png)
 
