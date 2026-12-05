@@ -1,48 +1,35 @@
 # Instagram Username Autoclaimer
 
-A Go command-line tool for tracking Instagram handles and attempting to claim a target username. It stores the account ID last seen with each handle so an unexpected response can be checked against the account that currently owns the name.
+I built this Go program to watch Instagram usernames and try to claim one when its owner changes it. A handle is the unique `@name` people type to find or mention an account. A short word is easy to remember. A name that matches a brand or someone's identity across platforms can be worth more to them than a dozen close variations. On Instagram, only one account can hold that exact spelling at a time.
 
-## Features
+That makes a release a race. Two people can watch the same handle, notice the same change, and get different results. One monitor may have checked the name a moment earlier. The other may already have its request ready and a shorter network round trip. I cared about two different timings here: how long a change goes unnoticed, and how much work is left once the program sees it. A high request count alone tells you very little about the second one.
 
-**Watchlist state.** At startup, `state.go` prepares the request bodies and the byte patterns the monitor expects to find in responses. It also records which watchlist entries belong to each batch. That lets a worker select a prepared request and map the response back to individual handles without rebuilding the batch on every pass.
+## Watching a list without rebuilding it on every pass
 
-**Single and batched checks.** Single-check mode sends a prepared request URI for one handle. Batch modes send a prepared URI or body for several handles and check the response against the entries in that batch.
+The watchlist pairs each username with the last account ID seen using it. The name can move while the ID still identifies the original account. In [state.go](state.go), `buildState` splits those pairs into parallel slices, groups the indexes into batches, and prepares the request data and expected response patterns. An index ties all of that back to the same handle.
 
-**Claim handoff.** The claim workers run in their own goroutines. They send a placeholder request while idle. When a check detects a candidate, the monitor sets the target before its own claim write. As soon as the workers observe the target, they switch to the prepared request for that handle and begin submitting attempts. The monitor performs the ownership lookup after its own claim write.
+[bulk.go](bulk.go) shows what that buys on a busy loop. A worker takes a batch index, uses its prepared body, decompresses the response, then checks the returned bytes for each expected match. Several handles can share one round trip. The tradeoff is that a larger response takes more work to decompress and scan. [graphql.go](graphql.go) also has a single-handle path. The workers allocate their fasthttp request and response objects before the loop and reuse them on subsequent checks, reducing the allocation work Go has to clean up.
 
-**Ownership verification.** `helper.go` looks up the current account ID and compares it with the saved ID. If they match, it logs a false detection. If the owner changed or the handle could not be resolved, the helper checks the account state before classifying the event. The terminal reports detections and confirmed claims alongside the attempt counter. Discord webhooks report selected outcomes.
+## What happens when a name appears to move
 
-## Networking
+In the default bulk monitor, a missing match triggers an attempt. The monitor selects the prepared HTTP request for that handle and writes it to an existing TLS connection. It also exposes that request to the claim workers in [spammer.go](spammer.go). Those goroutines already have their own connections and buffered readers. They can pick up the target without waiting for the monitor to finish its ownership lookup.
 
-**Monitoring.** Each worker acquires its fasthttp request and response objects before the loop and reuses them across checks. That reduces per-check allocations and pressure on Go’s garbage collector. The client pools connections separately, so checks can reuse an established TLS connection. [fasthttp.go](fasthttp.go) · [bulk.go](bulk.go) · [graphql.go](graphql.go)
+[tls.go](tls.go) shows the difference between starting a connection and using one. Opening TCP, completing the TLS handshake, and warming the connection all happen before the claim write. The code enables TCP keepalive and sets `TCP_NODELAY` on the socket. Preparing the HTTP bytes ahead of time also removes request formatting from that write. The server still matters: the process has to get CPU time, the packet has to reach Instagram, and Instagram has to accept the change. A warm socket saves setup time. It can't guarantee the handle.
 
-**Claim attempts.** For low latency, the worker writes pre-serialized HTTP bytes directly to an established TLS connection. That keeps HTTP request construction, client dispatch, and the TCP/TLS handshake out of the send path. `tls.go` handles keepalive, `TCP_NODELAY`, connection warm-up and refresh, and buffered response reads. [spammer.go](spammer.go) · [tls.go](tls.go)
+## How a claim gets counted
+
+A missing match is enough to try. Counting a win takes stronger evidence. In [helper.go](helper.go), `isUsernameClaimed` looks up the handle again and compares the resulting ID with the saved one. If the same account still owns it, the program logs a false detection. If ownership changed, it checks whether the new ID belongs to one of its own accounts before logging a successful claim. This is why the terminal can show plenty of attempts and detections without the confirmed claim count moving.
 
 ## Terminal output
 
-**Username monitoring**
+Monitoring a watchlist:
 
-![Original terminal screenshot showing username changes and confirmed claims](terminal_2.png)
+![Username changes and claim results](terminal_2.png)
 
-**Batch mode**
+Batch and single-check examples:
 
-![Original terminal screenshot showing the confirmed @sm6 claim](terminal_1.png)
+![Batch monitor output](terminal_1.png)
 
-**Single-check mode**
+![Single-check output](terminal_3.png)
 
-![Sample single-check terminal output](terminal_3.png)
-
-*Sample output.*
-
-Deployed on a GTHOST Bare Metal Ryzen Server.
-
-## Source guide
-
-The module declares Go 1.20 and fasthttp v1.52.0. [go.mod](go.mod)
-
-| Source | Responsibility |
-| --- | --- |
-| [main.go](main.go), [state.go](state.go) | Startup, watchlist state, request preparation, and counters |
-| [bulk.go](bulk.go), [graphql.go](graphql.go) | Watchlist checks and response handling |
-| [spammer.go](spammer.go), [tls.go](tls.go) | Claim worker and TCP/TLS transport |
-| [helper.go](helper.go), [apis.go](apis.go) | Account lookups, verification, and notifications |
+The deployment shown used a GTHOST bare-metal Ryzen server. The counters show what the program observed during a run. Measuring end-to-end claim latency would also require timestamps for the release, detection, and accepted change.
