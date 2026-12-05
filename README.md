@@ -1,29 +1,50 @@
 # Instagram Username Autoclaimer
 
-An Instagram handle is the unique `@name` used to mention an account or find its profile. Short handles and names that match a brand across platforms are especially desirable. When one becomes available, several people may already be watching for the chance to claim it. This Go program monitors a list of those handles and automatically requests a username change on one of its own accounts when it detects a possible release.
-
-Competing for a handle involves two delays. The first is the time between its release and the monitor’s next check of that name. The second is the time from detection until Instagram receives the claim. A monitor can check a long list quickly and still lose a particular name to a competitor whose check landed sooner or whose request spent less time in transit.
+Instagram Username Autoclaimer is a Go program that watches Instagram handles and attempts to acquire them for accounts it controls. A claim is a username-change request. When a check suggests a handle might be available, the monitor sends that request immediately, and a group of background workers already sending traffic switches to the same target. A follow-up lookup determines who ended up with the handle.
 
 ## Monitoring the watchlist
 
-Each watchlist entry contains a handle and the ID of the account last seen using it. If an account changes its handle, its ID stays the same. Keeping both gives the monitor a record of who held the name before a claim attempt.
+Each watchlist entry pairs a handle with the ID of the account last known to hold it. The program prepares the monitoring payloads and expected response patterns up front, then distributes watchlist indices to monitoring goroutines through a channel.
 
-At startup, `buildState` divides the list into batches. For each batch it prepares the request and records which entries to look for in the reply. The bulk monitor can then check several names in one round trip: it decompresses the reply once and searches for the byte pattern associated with each name. A missing pattern identifies the handle worth attempting. The program also supports checking one handle per request. In both modes, each worker reuses its request and response objects across checks to cut down on allocations. [Watchlist preparation](state.go) · [Batch checks](bulk.go) · [Single-handle checks](graphql.go)
+The default bulk mode checks up to 15 handles per HTTP request. A worker decompresses each successful response once and scans its bytes for the patterns used to detect changes. The project also supports single-handle monitoring, which checks one handle per request.
 
-## Submitting a claim
+## Sending the claim
 
-The bulk monitor has the HTTP request for each target handle ready before it starts polling. When a match disappears, the monitor writes the corresponding request to an open TLS connection. Separate claim workers can pick up the same target using their own connections. Preparing the request bytes and completing the TCP and TLS handshakes in advance removes that work from the interval when other claimers are competing for the name. The remaining delay includes the network trip from the host running the program to Instagram and the time Instagram takes to process the request. [Claim workers](spammer.go) · [TCP and TLS connections](tls.go)
+From startup, the background claim workers run continuously. Each worker has its own TLS connection and loops through a write followed by a response read. While there is no active target, each worker sends a dummy request.
+
+When the monitor detects a possible release, it selects the prepared username-change request, sets it as the active request, and writes it directly to the monitor’s open TLS connection. The monitor sends the first request itself. Each background worker switches from the dummy request to the target the next time it reaches its write. At the end of the claim window, the monitor clears the active request and the workers return to dummy traffic.
+
+## Networking and memory
+
+- **Monitoring connections.** The monitoring clients reuse connections across checks. Batch mode covers multiple handles in one round trip and processes a single compressed response for the batch.
+- **Request and response reuse.** Workers create their `fasthttp` request and response objects before entering the loop and reuse them across iterations. Prepared payloads and byte patterns move repeated construction out of the polling loop. Workers search the response bytes directly.
+- **Time from detection to the first write.** The username-change request is already encoded, and the monitor’s claim connection has already completed the TCP and TLS handshakes. Detection selects the request bytes and triggers the write without waiting for a background worker or a follow-up ownership lookup.
 
 ## Verifying the result
 
-A detection means the monitor received an unexpected reply. To determine what happened, `isUsernameClaimed` looks up the handle again. If it still belongs to the original account ID, the program records a false detection. If another account holds it, the program compares the new owner’s ID with the IDs of its own accounts. A match confirms the claim. This final lookup distinguishes acquiring the handle from merely observing someone else acquire it. [Ownership checks](helper.go)
+In the default bulk mode, the scheduler pauses dispatching new batches during the claim and verification sequence. After the claim window, the program looks up the handle and compares the returned account ID with the one in the watchlist.
+
+| Lookup result | What the program records |
+| --- | --- |
+| Original account ID | False detection |
+| ID belonging to a claim account | Confirmed claim |
+| Different account ID | Ownership change |
+| Unknown owner | Deactivation event |
+
+The program updates the watchlist when appropriate and rebuilds the monitoring state before dispatch resumes. Selected outcomes are also reported through Discord webhooks.
 
 ## Terminal output
 
-The screenshots show watchlist activity and claim results from a deployment on a GTHOST Ryzen bare-metal server. The attempt counter measures activity during the run. A batch can cover several handles, so the counter alone cannot tell you how often any individual name was checked.
+Captured on a GTHOST bare-metal Ryzen server. **R/s** reports the per-second change in the monitoring request counter. **C/s** is calculated from **R/s × configured batch size** and represents nominal handle checks per second. Confirmed claims appear as separate log events.
+
+**Batch monitoring**
+
+![Batch monitoring terminal output](terminal_1.png)
+
+**Watchlist activity and claim results**
 
 ![Watchlist activity and claim results](terminal_2.png)
 
-![Batch monitor output](terminal_1.png)
+**Single-handle monitoring**
 
-![Single-handle monitor output](terminal_3.png)
+![Single-handle monitoring terminal output](terminal_3.png)
